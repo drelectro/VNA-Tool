@@ -81,7 +81,7 @@ const char* kGlobalStyle = R"(
         background: #202030;
         color: #c4cede;
         border: 1px solid #3c3c58;
-        padding: 5px 12px;
+        padding: 5px 7px;
     }
     QTabBar::tab:selected { background: #2e2e46; border-bottom-color: #6060a0; }
     QTabBar::tab:hover:!selected { background: #282840; }

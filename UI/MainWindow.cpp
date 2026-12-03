@@ -1,5 +1,6 @@
 #include "MainWindow.h"
 
+#include "AnalysisPanel.h"
 #include "ConnectionDialog.h"
 #include "Data/Touchstone.h"
 #include "Data/Workspace.h"
@@ -18,6 +19,7 @@
 
 #include <QActionGroup>
 #include <QApplication>
+#include <QChildEvent>
 #include <QClipboard>
 #include <QCloseEvent>
 #include <QDir>
@@ -30,6 +32,7 @@
 #include <QMessageBox>
 #include <QStandardPaths>
 #include <QStatusBar>
+#include <QTabBar>
 #include <QTimer>
 #include <QToolBar>
 
@@ -135,19 +138,29 @@ void MainWindow::buildDocks()
 
     auto* stimulus = addDock(tr("Stimulus"), QStringLiteral("dockStimulus"),
                              new StimulusPanel(&_device), Qt::RightDockWidgetArea);
-    auto* traces = addDock(tr("Traces"), QStringLiteral("dockTraces"),
-                           new TracePanel(&_model), Qt::RightDockWidgetArea);
+    auto* tracePanel = new TracePanel(&_model);
+    auto* traces = addDock(tr("Traces"), QStringLiteral("dockTraces"), tracePanel, Qt::RightDockWidgetArea);
     _markers = new MarkerPanel(&_model);
     auto* markers = addDock(tr("Markers"), QStringLiteral("dockMarkers"), _markers, Qt::RightDockWidgetArea);
     auto* limits = addDock(tr("Limits"), QStringLiteral("dockLimits"),
                            new LimitPanel(&_model), Qt::RightDockWidgetArea);
+    auto* analysisPanel = new AnalysisPanel(&_model);
+    auto* analysis = addDock(tr("Analysis"), QStringLiteral("dockAnalysis"), analysisPanel, Qt::RightDockWidgetArea);
     auto* device = addDock(tr("Instrument"), QStringLiteral("dockDevice"),
                            new DevicePanel(&_device), Qt::RightDockWidgetArea);
     tabifyDockWidget(stimulus, traces);
     tabifyDockWidget(traces, markers);
     tabifyDockWidget(markers, limits);
-    tabifyDockWidget(limits, device);
+    tabifyDockWidget(limits, analysis);
+    tabifyDockWidget(analysis, device);
     stimulus->raise();
+
+    // The port extension settings offer to measure the cable instead of
+    // having its delay typed in.
+    connect(tracePanel, &TracePanel::cableEstimateRequested, this, [this, analysisPanel] {
+        analysisPanel->startCableLength();
+        raiseDock(tr("Analysis"));
+    });
 
     _log = new LogWidget;
     auto* logDock = addDock(tr("Log"), QStringLiteral("dockLog"), _log, Qt::BottomDockWidgetArea);
@@ -161,6 +174,29 @@ void MainWindow::buildDocks()
         resizeDocks({stimulus}, {360}, Qt::Horizontal);
         resizeDocks({logDock}, {150}, Qt::Vertical);
     });
+}
+
+// Qt makes the tab bar of a group of tabbed docks itself, and has it shorten
+// every name to fit ("Stim...", "Anal..."), which with six docks in a group
+// leaves none of them readable. With neither eliding nor scroll arrows the
+// tab bar's minimum width is that of its full names, so the dock area cannot
+// be made narrower than its tabs and every name stays in view.
+void MainWindow::showFullDockTabNames()
+{
+    for (QTabBar* bar : findChildren<QTabBar*>(Qt::FindDirectChildrenOnly)) {
+        bar->setElideMode(Qt::ElideNone);
+        bar->setUsesScrollButtons(false);
+    }
+}
+
+void MainWindow::childEvent(QChildEvent* e)
+{
+    QMainWindow::childEvent(e);
+    // A tab bar appears whenever docks are first tabbed together, including
+    // when the operator drags one onto another. At this point it is still
+    // being constructed, and Qt sets its eliding afterwards, so wait a turn.
+    if (e->added() && e->child()->isWidgetType())
+        QTimer::singleShot(0, this, &MainWindow::showFullDockTabNames);
 }
 
 void MainWindow::buildMenus()

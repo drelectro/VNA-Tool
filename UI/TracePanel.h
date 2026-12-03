@@ -24,6 +24,10 @@ class TracePanel : public QWidget
 public:
     explicit TracePanel(TraceModel* model, QWidget* parent = nullptr);
 
+signals:
+    // The operator wants a port extension measured rather than typed in.
+    void cableEstimateRequested();
+
 private slots:
     void refresh();
 

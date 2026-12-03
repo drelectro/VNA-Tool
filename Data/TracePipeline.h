@@ -8,6 +8,8 @@
 //   S(f)  ->  port extension  ->  gating  ->  math with memory
 //         ->  [time-domain transform]  ->  format  ->  smoothing
 //         ->  markers, bandwidth search, limit test
+//
+// The cable length analysis branches off at S(f), before port extension.
 
 namespace TracePipeline {
 

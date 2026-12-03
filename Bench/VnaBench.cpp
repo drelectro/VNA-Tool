@@ -12,6 +12,7 @@
 #include "Data/TraceModel.h"
 #include "Data/TracePipeline.h"
 #include "Data/Workspace.h"
+#include "Dsp/CableLength.h"
 #include "Dsp/Fft.h"
 #include "Dsp/Formats.h"
 #include "Dsp/MarkerSearch.h"
@@ -613,6 +614,130 @@ void benchMarkers(Bench& b)
     b.checkEq("nearest index", MarkerSearch::nearestIndex(vx, 40.4), 40);
 }
 
+void benchCableLength(Bench& b)
+{
+    b.group("cable length");
+
+    // A connector reflection and the far end of a cable `tau` away one way,
+    // which loses `lossDb` each way and more towards the top of the sweep.
+    auto cable = [](int n, double start, double stop, double tau, double lossDb, double near, double noise) {
+        SweepData d;
+        d.mask = 0x01;
+        d.x.resize(size_t(n));
+        d.s[0].resize(size_t(n));
+        quint32 seed = 12345;
+        auto rnd = [&seed] {            // deterministic, roughly +/-1
+            seed = seed * 1664525u + 1013904223u;
+            return double(seed >> 8) / double(1u << 23) - 1.0;
+        };
+        for (int i = 0; i < n; ++i) {
+            const double f = start + (stop - start) * i / double(n - 1);
+            const double far = std::pow(10.0, -2.0 * lossDb * (0.8 + 0.4 * f / stop) / 20.0);
+            d.x[size_t(i)] = f;
+            d.s[0][size_t(i)] = near + far * std::exp(Cplx(0, -2.0 * M_PI * f * 2.0 * tau))
+                              + noise * Cplx(rnd(), rnd());
+        }
+        return d;
+    };
+    const double c = TimeDomain::kSpeedOfLight;
+
+    SweepData d = cable(600, 10e6, 6e9, 5e-9, 1.0, 0.1, 0.0);
+    CableLength::Result r = CableLength::estimate(d.x, d.s[0], 0, 0, 0.7);
+    b.check("ripple found", r.valid, r.error);
+    b.checkNear("one-way delay", r.delay, 5e-9, 0.01e-9);
+    b.checkNear("ripple period", r.ripplePeriod, 100e6, 0.2e6);
+    b.checkNear("length follows the velocity factor", r.length, 5e-9 * c * 0.7, 0.003);
+    b.checkNear("ripples in the span", r.ripples, 59.9, 0.2);
+    b.checkNear("one-way loss", r.lossDb, 1.0, 0.1);
+    b.check("ripple size is plausible", r.rippleDb > 1.5 && r.rippleDb < 3.0, QString::number(r.rippleDb));
+    b.checkNear("shortest measurable delay", r.minDelay, 1.0 / 5.99e9, 1e-13);
+    b.checkNear("longest measurable delay", r.maxDelay, 25e-9, 0.1e-9);
+    if (r.crests.size() > 10) {
+        b.checkNear("crests are one period apart", r.crests[10] - r.crests[9], 100e6, 0.2e6);
+        // The fitted crest must sit on a real maximum of the trace.
+        const int at = MarkerSearch::nearestIndex(d.x, r.crests[10]);
+        const double here = std::abs(d.s[0][size_t(at)]);
+        b.check("crests sit on the ripple's maxima",
+                here >= std::abs(d.s[0][size_t(at - 3)]) && here >= std::abs(d.s[0][size_t(at + 3)]));
+    } else {
+        b.check("crests are reported", false, QString::number(r.crests.size()));
+    }
+
+    r = CableLength::estimate(d.x, d.s[0], 0, 0, 0.5);
+    b.checkNear("velocity factor does not change the delay", r.delay, 5e-9, 0.01e-9);
+
+    d = cable(600, 10e6, 6e9, 5e-9, 1.0, 0.1, 0.01);
+    r = CableLength::estimate(d.x, d.s[0], 0, 0, 0.7);
+    b.check("ripple found in noise", r.valid, r.error);
+    b.checkNear("delay in noise", r.delay, 5e-9, 0.02e-9);
+
+    // Only three ripples in the span: the fit, not the spectrum, sets the accuracy.
+    d = cable(401, 1e9, 2e9, 1.5e-9, 0.5, 0.2, 0.0);
+    r = CableLength::estimate(d.x, d.s[0], 0, 0, 0.7);
+    b.check("three ripples are enough", r.valid, r.error);
+    b.checkNear("delay from three ripples", r.delay, 1.5e-9, 0.03e-9);
+
+    r = CableLength::estimate(d.x, d.s[0], 1.2e9, 1.4e9, 0.7);
+    b.check("too narrow a span is refused", !r.valid && r.error.contains("span"),
+            QStringLiteral("%1 ripples=%2 dB=%3").arg(r.error).arg(r.ripples).arg(r.rippleDb));
+
+    d = cable(600, 10e6, 6e9, 5e-9, 1.0, 0.0, 0.0);
+    r = CableLength::estimate(d.x, d.s[0], 0, 0, 0.7);
+    b.check("a single reflection has no ripple", !r.valid, QString::number(r.delay));
+
+    d = cable(600, 10e6, 6e9, 5e-9, 1.0, 0.0, 0.01);
+    r = CableLength::estimate(d.x, d.s[0], 0, 0, 0.7);
+    b.check("noise alone is not a ripple", !r.valid, QString::number(r.delay));
+
+    d = cable(600, 10e6, 6e9, 5e-9, 1.0, 0.1, 0.0);
+    for (size_t i = 0; i < d.x.size(); ++i)
+        d.x[i] = 1e7 * std::pow(600.0, double(i) / 599.0);
+    r = CableLength::estimate(d.x, d.s[0], 0, 0, 0.7);
+    b.check("log sweep refused", !r.valid && r.error.contains("linear"), r.error);
+
+    // The simulated DUT above its pass-band: the fault at 0.45 m beats against
+    // the filter input at 0.9 m, so the ripple measures the 0.45 m between them.
+    const SweepData sim = dutSweep(10e6, 6e9, 600);
+    r = CableLength::estimate(sim.x, sim.param(SParam::S11), 3.5e9, 6e9, 0.7);
+    b.check("simulated DUT ripple found", r.valid, r.error);
+    b.checkNear("simulated DUT spacing", r.length, 0.45, 0.01);
+
+    // Through the pipeline: off by default, measured before port extension.
+    Workspace ws = WorkspaceIo::defaultWorkspace();
+    TraceConfig t = ws.traces[0];      // S11
+    t.markers.append(Marker{1, 3.5e9, MarkerTrack::None, 0});
+    t.markers.append(Marker{2, 6e9, MarkerTrack::None, 0});
+    TraceResult tr = TracePipeline::compute(t, ws, &sim);
+    b.check("analysis is off by default", !tr.cable.valid && tr.cable.error.isEmpty());
+    t.cable.enabled = true;
+    t.cable.betweenMarkers = true;
+    tr = TracePipeline::compute(t, ws, &sim);
+    b.check("pipeline runs the analysis", tr.cable.valid, tr.cable.error);
+    b.checkNear("pipeline uses the marker span", tr.cable.fLow, 3.5e9, 10e6);
+    const double delay = tr.cable.delay, loss = tr.cable.lossDb;
+    ws.ext[0].enabled = true;
+    ws.ext[0].delay = delay;
+    ws.ext[0].lossDb = 3.0;
+    tr = TracePipeline::compute(t, ws, &sim);
+    b.check("port extension does not change the estimate", tr.cable.delay == delay && tr.cable.lossDb == loss);
+    t.markers.removeLast();
+    tr = TracePipeline::compute(t, ws, &sim);
+    b.check("marker span needs two markers", !tr.cable.valid && tr.cable.error.contains("markers"), tr.cable.error);
+
+    // Applying it: the reflection trace's own port, switched on.
+    TraceModel model;
+    Workspace mws = WorkspaceIo::defaultWorkspace();
+    mws.traces[0].cable.enabled = true;
+    model.setWorkspace(mws);
+    model.setLiveSweep(cable(600, 10e6, 6e9, 5e-9, 1.0, 0.1, 0.0));
+    b.check("apply to port extension", model.applyCableToPortExtension(0, true));
+    b.check("extension is on with the measured delay",
+            model.workspace().ext[0].enabled && std::abs(model.workspace().ext[0].delay - 5e-9) < 0.01e-9);
+    b.checkNear("extension loss", model.workspace().ext[0].lossDb, 1.0, 0.1);
+    b.check("port 2 is untouched", !model.workspace().ext[1].enabled && model.workspace().ext[1].delay == 0.0);
+    b.check("a transmission trace is refused", !model.applyCableToPortExtension(1, false));
+}
+
 void benchPipeline(Bench& b)
 {
     b.group("trace pipeline");
@@ -869,6 +994,8 @@ void benchFiles(Bench& b)
     ws.traces[0].memory = d.param(SParam::S11);
     ws.traces[1].td.enabled = true;
     ws.traces[1].format = TraceFormat::GroupDelay;
+    ws.traces[0].cable.enabled = true;
+    ws.traces[0].cable.betweenMarkers = true;
     ws.ext[1].enabled = true;
     ws.ext[1].delay = 1e-10;
     ws.files.append(d);
@@ -883,6 +1010,8 @@ void benchFiles(Bench& b)
                                         && w2.traces[0].markers[0].track == MarkerTrack::Max);
         b.check("workspace limit", w2.traces[0].limits.size() == 1 && w2.traces[0].limits[0].y2 == -12);
         b.check("workspace memory", w2.traces[0].memory.size() == 101);
+        b.check("workspace cable analysis", w2.traces[0].cable.enabled && w2.traces[0].cable.betweenMarkers
+                                                && !w2.traces[1].cable.enabled);
         b.check("workspace format", w2.traces[1].format == TraceFormat::GroupDelay && w2.traces[1].td.enabled);
     }
     b.check("workspace port extension", w2.ext[1].enabled && w2.ext[1].delay == 1e-10);
@@ -923,6 +1052,7 @@ int main(int argc, char** argv)
     benchFft(b);
     benchTimeDomain(b);
     benchMarkers(b);
+    benchCableLength(b);
     benchPipeline(b);
     benchModel(b);
     benchFiles(b);

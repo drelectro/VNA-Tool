@@ -1,5 +1,6 @@
 #pragma once
 
+#include "Dsp/CableLength.h"
 #include "Dsp/Formats.h"
 #include "Dsp/MarkerSearch.h"
 #include "Dsp/TimeDomain.h"
@@ -61,6 +62,17 @@ struct BandwidthConfig
     bool   fromMarker = false;          // reference is M1 instead of the peak
 };
 
+// Cable length from ripple (Dsp/CableLength). Like the bandwidth search it is
+// a per-trace analysis re-run on every sweep; further analyses follow the same
+// shape: a config here, a result in TraceResult, a page in the Analysis dock.
+// The velocity factor is TdConfig's, so the length here and the time-domain
+// distance axis cannot disagree.
+struct CableConfig
+{
+    bool enabled = false;
+    bool betweenMarkers = false;        // span is the trace's first two markers
+};
+
 struct TraceConfig
 {
     int      id = 0;
@@ -90,6 +102,7 @@ struct TraceConfig
     QList<Marker> markers;
     int      deltaRef = 0;              // marker number others are shown relative to; 0 = off
     BandwidthConfig bw;
+    CableConfig cable;
 
     bool     limitTest = false;
     QList<LimitSegment> limits;
@@ -145,6 +158,7 @@ struct TraceResult
 
     QList<MarkerReadout> markers;
     MarkerSearch::Bandwidth bw;
+    CableLength::Result cable;          // filled in when TraceConfig::cable is enabled
 
     bool limitChecked = false;
     bool limitPass = true;
@@ -187,6 +201,12 @@ public:
     void autoScaleAll();
     void dataToMemory(int index);
     int  addFile(const SweepData& sweep);
+
+    // Makes the cable length measured on a reflection trace that port's
+    // extension, switched on; `withLoss` also takes the estimated loss, which
+    // is only right when the far end is an open or a short. Returns false if
+    // the trace has no estimate or is not a reflection.
+    bool applyCableToPortExtension(int traceIndex, bool withLoss);
 
     // --- Markers ---
     int  addMarker(int traceIndex, double x);       // returns the marker number

@@ -184,6 +184,12 @@ TracePanel::TracePanel(TraceModel* model, QWidget* parent)
             _model->changed();
         });
     }
+    auto* estimate = new QPushButton(tr("Estimate from cable ripple..."));
+    estimate->setToolTip(tr("Measures the active trace's cable in the Analysis panel, from where the "
+                            "result can be applied here"));
+    ext->addRow(estimate);
+    connect(estimate, &QPushButton::clicked, this, &TracePanel::cableEstimateRequested);
+
     _z0 = new QDoubleSpinBox;
     _z0->setRange(1, 1000);
     _z0->setDecimals(1);

@@ -24,6 +24,8 @@ through that server and does everything else itself.
 - Time domain (band-pass, low-pass impulse and step) with a time or distance axis,
   and time gating.
 - Port extension.
+- Analysis panel: cable length and delay from the ripple in a trace, updated
+  every sweep, which can be applied as a port extension.
 - Touchstone `.s1p`/`.s2p` and CSV export, plot images, Touchstone files opened as
   comparison traces, workspaces saved to disk.
 - A SCPI console on the same connection, and a built-in simulator.

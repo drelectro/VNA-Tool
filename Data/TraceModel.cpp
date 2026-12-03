@@ -213,6 +213,23 @@ int TraceModel::addFile(const SweepData& sweep)
     return int(_ws.files.size()) - 1;
 }
 
+bool TraceModel::applyCableToPortExtension(int traceIndex, bool withLoss)
+{
+    if (traceIndex < 0 || traceIndex >= traceCount())
+        return false;
+    const TraceConfig& t = _ws.traces[traceIndex];
+    const CableLength::Result& c = result(traceIndex).cable;
+    if (!c.valid || !isReflection(t.param))
+        return false;
+    PortExtension& ext = _ws.ext[t.param == SParam::S11 ? 0 : 1];
+    ext.enabled = true;
+    ext.delay = c.delay;
+    if (withLoss)
+        ext.lossDb = c.lossDb;
+    notifyStructureChanged();           // the trace panel shows the extension
+    return true;
+}
+
 // ---------------------------------------------------------------------------
 // Markers
 // ---------------------------------------------------------------------------

@@ -52,6 +52,7 @@ set(CORE_SOURCES
     Dsp/Formats.h           Dsp/Formats.cpp
     Dsp/TimeDomain.h        Dsp/TimeDomain.cpp
     Dsp/MarkerSearch.h      Dsp/MarkerSearch.cpp
+    Dsp/CableLength.h       Dsp/CableLength.cpp
 
     Data/TraceModel.h       Data/TraceModel.cpp
     Data/TracePipeline.h    Data/TracePipeline.cpp
@@ -92,6 +93,7 @@ set(UI_SOURCES
     UI/TracePanel.h             UI/TracePanel.cpp
     UI/MarkerPanel.h            UI/MarkerPanel.cpp
     UI/LimitPanel.h             UI/LimitPanel.cpp
+    UI/AnalysisPanel.h          UI/AnalysisPanel.cpp
     UI/DevicePanel.h            UI/DevicePanel.cpp
     UI/ScpiConsoleWidget.h      UI/ScpiConsoleWidget.cpp
     UI/ConnectionDialog.h       UI/ConnectionDialog.cpp

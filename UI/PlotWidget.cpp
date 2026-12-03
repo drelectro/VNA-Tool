@@ -397,6 +397,22 @@ void PlotWidget::paintRect(QPainter& p, const QList<int>& traces, int refTrace)
             }
         }
 
+        // Cable length: a tick along the top at every crest of the fitted
+        // ripple, to be compared by eye with the trace's own. Left out when
+        // they would merge into a bar.
+        if (r.cable.valid && r.xKind == XKind::Frequency) {
+            const std::vector<double>& crests = r.cable.crests;
+            const double from = xToPixel(map, r.cable.fLow), to = xToPixel(map, r.cable.fHigh);
+            if (crests.size() >= 2 && (to - from) / double(crests.size()) >= 4.0) {
+                p.setPen(QPen(t.color, 1));
+                p.drawLine(QPointF(from, _area.top() + 1), QPointF(to, _area.top() + 1));
+                for (const double x : crests) {
+                    const double px = xToPixel(map, x);
+                    p.drawLine(QPointF(px, _area.top() + 1), QPointF(px, _area.top() + 8));
+                }
+            }
+        }
+
         // Time gate span.
         if (t.gate.enabled && t.td.enabled) {
             const double scale = tdAxisScale(t);
@@ -613,6 +629,18 @@ void PlotWidget::paintReadouts(QPainter& p, const QList<int>& traces, bool chart
                     .arg(Formats::unit(t.format))});
             } else {
                 lines.append(Line{t.color, QStringLiteral("BW: no %1 dB points found").arg(t.bw.level, 0, 'g', 3)});
+            }
+        }
+        if (t.cable.enabled) {
+            if (r.cable.valid) {
+                lines.append(Line{t.color, QStringLiteral("Cable %1   %2 one way")
+                    .arg(Formats::engineering(r.cable.length, QStringLiteral("m"), 4),
+                         Formats::engineering(r.cable.delay, QStringLiteral("s"), 4))});
+                lines.append(Line{t.color, QStringLiteral("Ripple %1   %2 dB p-p")
+                    .arg(Formats::engineering(r.cable.ripplePeriod, QStringLiteral("Hz"), 4))
+                    .arg(r.cable.rippleDb, 0, 'f', 2)});
+            } else if (!r.cable.error.isEmpty()) {
+                lines.append(Line{t.color, QStringLiteral("Cable: ") + r.cable.error});
             }
         }
     }

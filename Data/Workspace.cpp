@@ -117,6 +117,11 @@ QJsonObject traceJson(const TraceConfig& t)
     bw["fromMarker"] = t.bw.fromMarker;
     o["bw"] = bw;
 
+    QJsonObject cable;
+    cable["enabled"] = t.cable.enabled;
+    cable["betweenMarkers"] = t.cable.betweenMarkers;
+    o["cable"] = cable;
+
     QJsonArray markers;
     for (const Marker& m : t.markers) {
         QJsonObject mo;
@@ -184,6 +189,10 @@ TraceConfig traceFrom(const QJsonObject& o)
     t.bw.level = bw["level"].toDouble(-3);
     t.bw.notch = bw["notch"].toBool();
     t.bw.fromMarker = bw["fromMarker"].toBool();
+
+    const QJsonObject cable = o["cable"].toObject();
+    t.cable.enabled = cable["enabled"].toBool();
+    t.cable.betweenMarkers = cable["betweenMarkers"].toBool();
 
     for (const QJsonValue& v : o["markers"].toArray()) {
         const QJsonObject mo = v.toObject();

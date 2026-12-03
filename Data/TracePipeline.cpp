@@ -174,6 +174,33 @@ TraceResult compute(const TraceConfig& t, const Workspace& ws, const SweepData* 
         r.bw = MarkerSearch::bandwidth(r.x, r.y, ref, t.bw.level, t.bw.notch);
     }
 
+    // Cable length. Taken from the sweep as measured, not from the displayed
+    // data: port extension loss, gating and memory math would all change the
+    // level or the ripple being measured, and applying the result as a port
+    // extension must not alter the next reading.
+    if (t.cable.enabled) {
+        if (sweep->xKind != XKind::Frequency) {
+            r.cable.error = QStringLiteral("Needs a frequency sweep");
+        } else {
+            double lo = 0.0, hi = 0.0;
+            bool spanOk = true;
+            if (t.cable.betweenMarkers) {
+                // Markers sit on the displayed axis, which is only frequency
+                // while the trace is not transformed.
+                spanOk = t.markers.size() >= 2 && r.xKind == XKind::Frequency;
+                if (spanOk) {
+                    lo = std::min(t.markers[0].x, t.markers[1].x);
+                    hi = std::max(t.markers[0].x, t.markers[1].x);
+                    spanOk = hi > lo;
+                }
+            }
+            if (spanOk)
+                r.cable = CableLength::estimate(sweep->x, sweep->param(t.param), lo, hi, t.td.velocityFactor);
+            else
+                r.cable.error = QStringLiteral("Needs two markers on a frequency axis to set the span");
+        }
+    }
+
     // Limit test.
     if (t.limitTest && !t.limits.isEmpty() && !Formats::isChart(t.format)) {
         r.limitChecked = true;

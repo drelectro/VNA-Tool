@@ -42,6 +42,7 @@ public:
 
 protected:
     void closeEvent(QCloseEvent* e) override;
+    void childEvent(QChildEvent* e) override;
 
 private slots:
     void showConnectDialog();
@@ -64,6 +65,7 @@ private slots:
 private:
     void buildDocks();
     void buildMenus();
+    void showFullDockTabNames();
     void updateStatus();
     void updateBusy();
     void log(const QString& markup);

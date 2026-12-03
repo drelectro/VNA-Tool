@@ -105,5 +105,8 @@ looking for a bug.
 - `resizeDocks()` only works after the window has been laid out, hence
   `QTimer::singleShot(0, ...)`.
 - Every dock and toolbar needs an `objectName`, or `saveState()` cannot restore it.
+- Qt builds the tab bar of tabbed docks itself and elides the names to fit.
+  `MainWindow::showFullDockTabNames()` turns that off, which makes the dock area
+  at least as wide as its tabs: a new dock in the right-hand group widens it.
 - A newly linked Qt module must be added to `_wdqt_modules` in `CMakeLists.txt`, or
   windeployqt will not re-run and the exe will fail to start.
