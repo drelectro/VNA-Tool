@@ -266,6 +266,45 @@ void TraceModel::clearMarkers(int traceIndex)
     changed();
 }
 
+void TraceModel::setDeltaReference(int traceIndex, int number)
+{
+    if (traceIndex < 0 || traceIndex >= traceCount())
+        return;
+    TraceConfig& t = _ws.traces[traceIndex];
+    t.deltaRef = (number > 0 && findMarker(traceIndex, number)) ? number : 0;
+    changed();
+}
+
+int TraceModel::addDeltaMarker(int traceIndex, int refNumber)
+{
+    if (traceIndex < 0 || traceIndex >= traceCount())
+        return 0;
+    const TraceResult& r = result(traceIndex);
+    if (!r.valid || r.x.empty())
+        return 0;
+    const double lo = r.x.front(), hi = r.x.back();
+
+    if (!findMarker(traceIndex, refNumber)) {
+        if (_ws.traces[traceIndex].markers.isEmpty()) {
+            // Nothing to measure from yet: put the reference on the peak.
+            const bool chart = Formats::isChart(_ws.traces[traceIndex].format);
+            const int peak = chart ? -1 : MarkerSearch::maxIndex(r.y);
+            refNumber = addMarker(traceIndex, peak >= 0 ? r.x[size_t(peak)] : 0.5 * (lo + hi));
+        } else {
+            refNumber = _ws.traces[traceIndex].markers.first().number;
+        }
+    }
+    // addMarker() may have reallocated the list, so look the reference up now.
+    const double refX = findMarker(traceIndex, refNumber)->x;
+    _ws.traces[traceIndex].deltaRef = refNumber;
+
+    // Beside the reference, a tenth of the span away, on whichever side has
+    // room - on top of it the new marker would read zero and hide it.
+    const double step = 0.1 * (hi - lo);
+    const double x = refX + step <= hi ? refX + step : refX - step;
+    return addMarker(traceIndex, x);
+}
+
 void TraceModel::applyCoupling(int traceIndex, int number, double x)
 {
     if (!_ws.coupledMarkers)

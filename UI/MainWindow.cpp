@@ -167,11 +167,19 @@ void MainWindow::buildMenus()
 {
     // --- File ---
     QMenu* file = menuBar()->addMenu(tr("&File"));
-    QAction* actConnect = file->addAction(tr("&Connect..."), QKeySequence(Qt::CTRL | Qt::Key_O),
-                                          this, &MainWindow::showConnectDialog);
-    QAction* actReconnect = file->addAction(tr("&Reconnect last"), QKeySequence(Qt::CTRL | Qt::Key_R),
-                                            this, &MainWindow::reconnectLast);
-    _actDisconnect = file->addAction(tr("&Disconnect"), &_device, &VnaDevice::disconnectFrom);
+    // One action for both directions: it reads "Connect" when disconnected
+    // and "Disconnect" otherwise (updateStatus() relabels it), so the toolbar
+    // button always offers the thing that can be done.
+    _actConnect = file->addAction(tr("&Connect..."), QKeySequence(Qt::CTRL | Qt::Key_O), this, [this] {
+        if (_device.state() == VnaDevice::State::Disconnected)
+            showConnectDialog();
+        else
+            _device.disconnectFrom();
+    });
+    QAction* actConnect = _actConnect;
+    _actReconnect = file->addAction(tr("&Reconnect last"), QKeySequence(Qt::CTRL | Qt::Key_R),
+                                    this, &MainWindow::reconnectLast);
+    QAction* actReconnect = _actReconnect;
     file->addSeparator();
     file->addAction(tr("Open workspace..."), this, &MainWindow::openWorkspace);
     file->addAction(tr("Save workspace..."), QKeySequence(Qt::CTRL | Qt::Key_S), this, &MainWindow::saveWorkspace);
@@ -245,6 +253,15 @@ void MainWindow::buildMenus()
     QMenu* marker = menuBar()->addMenu(tr("&Marker"));
     QAction* actMarker = marker->addAction(tr("Add marker at peak"), QKeySequence(Qt::CTRL | Qt::Key_M),
                                            this, [this] { _markers->addMarker(); });
+    QAction* actDelta = marker->addAction(tr("Add delta marker"), QKeySequence(Qt::CTRL | Qt::Key_D),
+                                          this, [this] { _markers->addDeltaMarker(); });
+    actDelta->setToolTip(tr("Makes the selected marker the reference and adds a marker that reads as the "
+                            "difference from it"));
+    marker->addAction(tr("Delta off"), this, [this] {
+        _model.setDeltaReference(_model.activeIndex(), 0);
+        _model.notifyStructureChanged();
+    });
+    marker->addSeparator();
     marker->addAction(tr("Clear markers on active trace"), this, [this] {
         _model.clearMarkers(_model.activeIndex());
         _model.notifyStructureChanged();
@@ -313,6 +330,7 @@ void MainWindow::buildMenus()
     bar->addAction(actPreset);
     bar->addAction(actAutoAll);
     bar->addAction(actMarker);
+    bar->addAction(actDelta);
 }
 
 // ---------------------------------------------------------------------------
@@ -368,7 +386,12 @@ void MainWindow::updateStatus()
     }
     _statusConnection->setText(QStringLiteral("  %1  ").arg(text));
     _statusSim->setVisible(_device.isReady() && _device.isSimulated());
-    _actDisconnect->setEnabled(_device.state() != VnaDevice::State::Disconnected);
+    const bool disconnected = _device.state() == VnaDevice::State::Disconnected;
+    _actConnect->setText(disconnected ? tr("&Connect...") : tr("&Disconnect"));
+    _actConnect->setIconText(disconnected ? tr("Connect") : tr("Disconnect"));
+    _actConnect->setToolTip(disconnected ? tr("Connect to the instrument")
+                                         : tr("Disconnect from %1").arg(_device.endpoint().displayName()));
+    _actReconnect->setEnabled(disconnected);
 
     const bool continuous = _device.runMode() == VnaDevice::RunMode::Continuous;
     _actContinuous->setChecked(continuous);
@@ -483,6 +506,22 @@ void MainWindow::showPlotMenu(int plotIndex, const QPoint& globalPos, double x, 
             _model.removeMarker(markerTrace, markerNumber);
             _model.notifyStructureChanged();
         });
+        const bool isRef = _model.workspace().traces[markerTrace].deltaRef == markerNumber;
+        menu.addAction(tr("Add delta marker from M%1").arg(markerNumber), this, [this, markerNumber] {
+            _markers->addDeltaMarker(markerNumber);
+        });
+        if (!isRef) {
+            menu.addAction(tr("Use M%1 as delta reference").arg(markerNumber), this, [this, markerTrace, markerNumber] {
+                _model.setDeltaReference(markerTrace, markerNumber);
+                _model.notifyStructureChanged();
+            });
+        }
+        if (_model.workspace().traces[markerTrace].deltaRef != 0) {
+            menu.addAction(tr("Delta off"), this, [this, markerTrace] {
+                _model.setDeltaReference(markerTrace, 0);
+                _model.notifyStructureChanged();
+            });
+        }
         menu.addSeparator();
     }
 

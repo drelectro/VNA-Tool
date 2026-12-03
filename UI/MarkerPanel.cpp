@@ -33,11 +33,12 @@ MarkerPanel::MarkerPanel(TraceModel* model, QWidget* parent)
 {
     auto* col = new QVBoxLayout(this);
 
-    _table = new QTableWidget(0, 3);
-    _table->setHorizontalHeaderLabels({tr("Marker"), tr("Stimulus"), tr("Tracking")});
+    _table = new QTableWidget(0, 4);
+    _table->setHorizontalHeaderLabels({tr("Marker"), tr("Stimulus"), tr("Value"), tr("Tracking")});
     _table->horizontalHeader()->setSectionResizeMode(0, QHeaderView::ResizeToContents);
     _table->horizontalHeader()->setSectionResizeMode(1, QHeaderView::Stretch);
-    _table->horizontalHeader()->setSectionResizeMode(2, QHeaderView::ResizeToContents);
+    _table->horizontalHeader()->setSectionResizeMode(2, QHeaderView::Stretch);
+    _table->horizontalHeader()->setSectionResizeMode(3, QHeaderView::ResizeToContents);
     _table->verticalHeader()->setVisible(false);
     _table->setSelectionBehavior(QAbstractItemView::SelectRows);
     _table->setSelectionMode(QAbstractItemView::SingleSelection);
@@ -48,6 +49,10 @@ MarkerPanel::MarkerPanel(TraceModel* model, QWidget* parent)
     auto* add = new QPushButton(tr("Add"));
     auto* remove = new QPushButton(tr("Remove"));
     auto* clear = new QPushButton(tr("Clear all"));
+    auto* delta = new QPushButton(tr("Add delta marker"));
+    delta->setToolTip(tr("Makes the selected marker the reference and adds a marker that reads as the "
+                         "difference from it. Every other marker on the trace then reads as a difference too."));
+    auto* deltaOff = new QPushButton(tr("Delta off"));
     auto* max = new QPushButton(tr("Max"));
     auto* min = new QPushButton(tr("Min"));
     auto* peakL = new QPushButton(tr("◄ Peak"));
@@ -63,6 +68,8 @@ MarkerPanel::MarkerPanel(TraceModel* model, QWidget* parent)
     grid->addWidget(min, 2, 0);
     grid->addWidget(targetL, 2, 1);
     grid->addWidget(targetR, 2, 2);
+    grid->addWidget(delta, 3, 0, 1, 2);
+    grid->addWidget(deltaOff, 3, 2);
     col->addLayout(grid);
 
     auto* form = new QFormLayout;
@@ -112,6 +119,11 @@ MarkerPanel::MarkerPanel(TraceModel* model, QWidget* parent)
         _model->clearMarkers(_model->activeIndex());
         rebuild();
     });
+    connect(delta, &QPushButton::clicked, this, [this] { addDeltaMarker(); });
+    connect(deltaOff, &QPushButton::clicked, this, [this] {
+        _model->setDeltaReference(_model->activeIndex(), 0);
+        rebuild();
+    });
     connect(max, &QPushButton::clicked, this, [this] { search(TraceModel::Search::Max); });
     connect(min, &QPushButton::clicked, this, [this] { search(TraceModel::Search::Min); });
     connect(peakL, &QPushButton::clicked, this, [this] { search(TraceModel::Search::PeakLeft); });
@@ -124,10 +136,8 @@ MarkerPanel::MarkerPanel(TraceModel* model, QWidget* parent)
             _model->edit().peakProminence = v;
     });
     connect(_deltaRef, &QComboBox::activated, this, [this](int i) {
-        if (TraceConfig* t = _model->activeTrace()) {
-            t->deltaRef = _deltaRef->itemData(i).toInt();
-            _model->changed();
-        }
+        _model->setDeltaReference(_model->activeIndex(), _deltaRef->itemData(i).toInt());
+        rebuild();
     });
     connect(_coupled, &QCheckBox::toggled, this, [this](bool on) {
         if (!_refreshing)
@@ -182,6 +192,26 @@ void MarkerPanel::addMarker(bool atX, double x)
     }
 }
 
+void MarkerPanel::addDeltaMarker(int refNumber)
+{
+    const int trace = _model->activeIndex();
+    const TraceConfig* t = _model->activeTrace();
+    if (!t)
+        return;
+    // With markers present the selected one becomes the reference; with none,
+    // the model puts a reference on the peak first.
+    if (refNumber == 0 && !t->markers.isEmpty())
+        refNumber = selectedNumber();
+    const int number = _model->addDeltaMarker(trace, refNumber);
+    rebuild();
+    if (number == 0)
+        return;
+    t = _model->activeTrace();
+    for (int i = 0; t && i < t->markers.size(); ++i)
+        if (t->markers[i].number == number)
+            _table->setCurrentCell(i, 0);
+}
+
 void MarkerPanel::search(TraceModel::Search kind)
 {
     if (!_model->activeTrace())
@@ -212,7 +242,8 @@ void MarkerPanel::rebuild()
             const Marker& m = t->markers[i];
             const int number = m.number;
 
-            auto* label = new QTableWidgetItem(QStringLiteral("M%1").arg(number));
+            auto* label = new QTableWidgetItem(QStringLiteral("M%1%2").arg(number)
+                .arg(t->deltaRef == number ? QStringLiteral(" (ref)") : QString()));
             label->setFlags(label->flags() & ~Qt::ItemIsEditable);
             label->setForeground(t->color);
             _table->setItem(i, 0, label);
@@ -240,7 +271,10 @@ void MarkerPanel::rebuild()
                 }
                 _model->changed();
             });
-            _table->setCellWidget(i, 2, track);
+            auto* value = new QTableWidgetItem;
+            value->setFlags(value->flags() & ~Qt::ItemIsEditable);
+            _table->setItem(i, 2, value);
+            _table->setCellWidget(i, 3, track);
 
             _deltaRef->addItem(QStringLiteral("M%1").arg(number), number);
         }
@@ -274,8 +308,11 @@ void MarkerPanel::updateValues()
     for (int i = 0; i < t->markers.size(); ++i) {
         if (auto* x = qobject_cast<EngEdit*>(_table->cellWidget(i, 1)))
             x->setValue(t->markers[i].x);
-        if (i < r.markers.size())
+        if (i < r.markers.size()) {
             _table->item(i, 0)->setToolTip(r.markers[i].text);
+            if (QTableWidgetItem* value = _table->item(i, 2))
+                value->setText(r.markers[i].valueText);
+        }
     }
 
     if (!t->bw.enabled) {

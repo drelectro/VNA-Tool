@@ -227,6 +227,7 @@ void evaluateMarkers(const TraceConfig& t, const Workspace& ws, TraceResult& r)
 
         const bool relative = ref && ref != &m;
         out.relative = relative;
+        out.reference = ref == &m;
         const QString label = QStringLiteral("M%1%2").arg(m.number).arg(ref == &m ? QStringLiteral("R") : QString());
 
         QString value;
@@ -247,7 +248,8 @@ void evaluateMarkers(const TraceConfig& t, const Workspace& ws, TraceResult& r)
         const QString xText = relative
             ? QStringLiteral("Δ") + Formats::xText(out.x - ref->x, r.xKind)
             : Formats::xText(out.x, r.xKind);
-        out.text = QStringLiteral("%1  %2  %3%4").arg(label, xText, relative ? QStringLiteral("Δ") : QString(), value);
+        out.valueText = (relative ? QStringLiteral("Δ") : QString()) + value;
+        out.text = QStringLiteral("%1  %2  %3").arg(label, xText, out.valueText);
         r.markers.append(out);
     }
 }

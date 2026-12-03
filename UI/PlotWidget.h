@@ -75,7 +75,8 @@ private:
     void paintChart(QPainter& p, const QList<int>& traces, int refTrace);
     void paintLegend(QPainter& p, const QList<int>& traces, bool chart);
     void paintReadouts(QPainter& p, const QList<int>& traces, bool chart);
-    void paintMarker(QPainter& p, const QPointF& at, int number, const QColor& colour, bool active);
+    void paintMarker(QPainter& p, const QPointF& at, const MarkerReadout& marker, const QColor& colour,
+                     bool active);
 
     // Finds the marker under `pos`. Returns false if there is none.
     bool hitMarker(const QPointF& pos, int& traceOut, int& numberOut) const;

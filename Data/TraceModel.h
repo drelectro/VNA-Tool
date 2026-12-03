@@ -125,6 +125,8 @@ struct MarkerReadout
     double  y = 0;                      // formatted value (chart formats: magnitude)
     Cplx    c;                          // complex value at the marker
     bool    relative = false;           // values are relative to the delta reference
+    bool    reference = false;          // this marker IS the delta reference
+    QString valueText;                  // the value alone, delta-aware: "Δ-3.012 dB"
     QString text;                       // "M1  2.4 GHz  -0.63 dB"
 };
 
@@ -190,6 +192,14 @@ public:
     int  addMarker(int traceIndex, double x);       // returns the marker number
     void removeMarker(int traceIndex, int number);
     void clearMarkers(int traceIndex = -1);         // -1: every trace
+    // Delta markers. One marker of a trace is the reference; every other
+    // marker on that trace then reads as a difference from it, in stimulus
+    // and in value. number 0 turns delta off.
+    void setDeltaReference(int traceIndex, int number);
+    // Makes `refNumber` the reference (the first marker if 0, a new one at
+    // the peak if the trace has none) and adds a new marker beside it to
+    // measure with. Returns the new marker's number, or 0.
+    int  addDeltaMarker(int traceIndex, int refNumber = 0);
     void moveMarker(int traceIndex, int number, double x);
     enum class Search : quint8 { Max, Min, PeakLeft, PeakRight, TargetLeft, TargetRight };
     bool searchMarker(int traceIndex, int number, Search kind, double target = 0);

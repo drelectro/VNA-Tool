@@ -79,7 +79,8 @@ private:
 
     QAction* _actContinuous = nullptr;
     QAction* _actHold = nullptr;
-    QAction* _actDisconnect = nullptr;
+    QAction* _actConnect = nullptr;     // reads "Disconnect" while connected
+    QAction* _actReconnect = nullptr;
     QList<QAction*> _dockActions;
 
     QLabel* _statusConnection = nullptr;

@@ -740,6 +740,51 @@ void benchModel(Bench& b)
     model.removeTrace(added);
     b.checkEq("removed", model.traceCount(), 2);
 
+    // Delta markers.
+    model.clearMarkers();
+    model.edit().coupledMarkers = false;
+    model.setLiveSweep(dutSweep(2.0e9, 2.8e9, 801));
+    const int deltaNo = model.addDeltaMarker(1);
+    b.checkEq("delta on a bare trace adds a reference and a delta marker",
+              int(model.workspace().traces[1].markers.size()), 2);
+    b.checkEq("the reference is M1", model.workspace().traces[1].deltaRef, 1);
+    b.checkEq("the delta marker is M2", deltaNo, 2);
+    b.checkNear("the reference went to the peak", model.workspace().traces[1].markers[0].x, 2.4e9, 60e6);
+    b.check("the delta marker is beside the reference, not on it",
+            std::abs(model.workspace().traces[1].markers[1].x - model.workspace().traces[1].markers[0].x) > 50e6);
+    {
+        const TraceResult& dr = model.result(1);
+        b.check("reference flagged, delta relative",
+                dr.markers.size() == 2 && dr.markers[0].reference && !dr.markers[0].relative
+                    && dr.markers[1].relative && !dr.markers[1].reference);
+        b.check("delta value text starts with a delta sign",
+                dr.markers.size() == 2 && dr.markers[1].valueText.startsWith(QChar(0x394))
+                    && !dr.markers[0].valueText.startsWith(QChar(0x394)),
+                dr.markers.value(1).valueText);
+    }
+    model.searchMarker(1, 2, TraceModel::Search::TargetRight, 20.0 * std::log10(0.93) - 3.0);
+    {
+        // M2 on the upper -3 dB edge: 3 dB down and half the bandwidth away.
+        const TraceResult& dr = model.result(1);
+        const double refY = dr.markers[0].y, refX = dr.markers[0].x;
+        b.checkNear("delta value", dr.markers[1].y - refY, -3.0, 0.2);
+        b.check("delta text shows the difference",
+                dr.markers[1].text.contains(QStringLiteral("-3.")) || dr.markers[1].text.contains(QStringLiteral("-2.9")),
+                dr.markers[1].text);
+        b.checkNear("delta stimulus", dr.markers[1].x - refX, 100e6, 70e6);
+    }
+    const int third = model.addDeltaMarker(1, 2);
+    b.checkEq("a second delta marker can use another reference", model.workspace().traces[1].deltaRef, 2);
+    b.checkEq("and is M3", third, 3);
+    model.setDeltaReference(1, 99);
+    b.checkEq("a reference that does not exist turns delta off", model.workspace().traces[1].deltaRef, 0);
+    model.setDeltaReference(1, 1);
+    model.removeMarker(1, 1);
+    b.checkEq("removing the reference turns delta off", model.workspace().traces[1].deltaRef, 0);
+    b.check("no marker is relative once delta is off",
+            !model.result(1).markers.value(0).relative && !model.result(1).markers.value(0).reference);
+    model.clearMarkers();
+
     // Closing plots takes their traces with them.
     model.setWorkspace(WorkspaceIo::fourPlotPreset());
     b.checkEq("preset has four plots", model.workspace().plotCount, 4);

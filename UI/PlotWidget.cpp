@@ -408,7 +408,7 @@ void PlotWidget::paintRect(QPainter& p, const QList<int>& traces, int refTrace)
         }
 
         for (const MarkerReadout& m : r.markers)
-            paintMarker(p, QPointF(xToPixel(map, m.x), yToPixel(t, m.y)), m.number, t.color,
+            paintMarker(p, QPointF(xToPixel(map, m.x), yToPixel(t, m.y)), m, t.color,
                         i == _model->activeIndex());
     }
     p.restore();
@@ -548,20 +548,31 @@ void PlotWidget::paintChart(QPainter& p, const QList<int>& traces, int refTrace)
         for (const MarkerReadout& m : r.markers) {
             const QPointF at = chartPoint(rt, m.c);
             if (_area.adjusted(-2, -2, 2, 2).contains(at))
-                paintMarker(p, at, m.number, t.color, i == _model->activeIndex());
+                paintMarker(p, at, m, t.color, i == _model->activeIndex());
         }
     }
 }
 
-void PlotWidget::paintMarker(QPainter& p, const QPointF& at, int number, const QColor& colour, bool active)
+void PlotWidget::paintMarker(QPainter& p, const QPointF& at, const MarkerReadout& marker,
+                             const QColor& colour, bool active)
 {
+    // The delta reference points UP at the trace from below, so it can be
+    // told from the markers measured against it even where they coincide.
+    const double dy = marker.reference ? 9 : -9;
     QPolygonF tri;
-    tri << at << QPointF(at.x() - 5, at.y() - 9) << QPointF(at.x() + 5, at.y() - 9);
+    tri << at << QPointF(at.x() - 5, at.y() + dy) << QPointF(at.x() + 5, at.y() + dy);
     p.setPen(QPen(kPlotBg, 1));
     p.setBrush(active ? colour : colour.darker(140));
     p.drawPolygon(tri);
+
+    QString label = QString::number(marker.number);
+    if (marker.reference)
+        label += QLatin1Char('R');
+    else if (marker.relative)
+        label.prepend(QChar(0x0394));
     p.setPen(colour);
-    p.drawText(QRectF(at.x() - 12, at.y() - 23, 24, 12), Qt::AlignCenter, QString::number(number));
+    const double top = marker.reference ? at.y() + 10 : at.y() - 23;
+    p.drawText(QRectF(at.x() - 16, top, 32, 12), Qt::AlignCenter, label);
 }
 
 void PlotWidget::paintReadouts(QPainter& p, const QList<int>& traces, bool chart)
@@ -651,8 +662,9 @@ bool PlotWidget::hitMarker(const QPointF& pos, int& traceOut, int& numberOut) co
         for (const MarkerReadout& m : r.markers) {
             const QPointF at = chart ? chartPoint(ws.traces[ref], m.c)
                                      : QPointF(xToPixel(map, m.x), yToPixel(t, m.y));
-            // The triangle sits above the point, so aim at its middle.
-            const double d = QLineF(pos, at - QPointF(0, 5)).length();
+            // The triangle sits above the point (below it for the delta
+            // reference), so aim at its middle.
+            const double d = QLineF(pos, at + QPointF(0, m.reference ? 5 : -5)).length();
             // Prefer the active trace when two markers coincide.
             const double score = d - (i == _model->activeIndex() ? 2.0 : 0.0);
             if (score < best) {

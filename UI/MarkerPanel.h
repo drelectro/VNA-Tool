@@ -25,6 +25,10 @@ public:
     // Adds a marker to the active trace at the peak, or at `x` when given.
     void addMarker(bool atX = false, double x = 0);
 
+    // Makes the selected marker (or `refNumber`) the delta reference and adds
+    // a new marker to measure against it.
+    void addDeltaMarker(int refNumber = 0);
+
 private slots:
     void rebuild();
     void updateValues();
