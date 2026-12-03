@@ -201,6 +201,12 @@ public:
     void autoScaleAll();
     void dataToMemory(int index);
     int  addFile(const SweepData& sweep);
+    // Puts a loaded file on screen: beside every live trace whose S-parameter
+    // the file has, in that trace's plot and shown the same way, so each plot
+    // compares like with like. If no live trace matches, every S-parameter of
+    // the file goes into the active trace's plot as log magnitude. Returns
+    // the number of traces added.
+    int  addFileTraces(int fileIndex);
 
     // Makes the cable length measured on a reflection trace that port's
     // extension, switched on; `withLoss` also takes the estimated loss, which

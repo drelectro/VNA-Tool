@@ -14,6 +14,8 @@ through that server and does everything else itself.
 - Live sweeps of all four S-parameters, about 2.7 per second at 401 points.
 - Stimulus: start/stop/center/span, points, IF bandwidth, power, linear, log, power
   and CW sweeps. Every value shown is read back from the instrument.
+- Display presets that lay out plots and traces for a general, filter, cable,
+  amplifier or antenna measurement.
 - Any number of plots and traces. Formats: log and linear magnitude, phase,
   unwrapped phase, real, imaginary, SWR, group delay, impedance, Smith, polar.
 - Markers without a count limit: delta, coupling across traces, peak and target

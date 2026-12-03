@@ -933,6 +933,93 @@ void benchModel(Bench& b)
     b.checkEq("reducing the plot count removes the other plots' traces", model.traceCount(), 2);
     b.check("the survivors are the first plot's", model.workspace().traces[0].plot == 0
                 && model.workspace().traces[1].plot == 0);
+    // Display presets: every one is a usable layout that survives a save.
+    for (int i = 0; i < kDisplayPresetCount; ++i) {
+        const DisplayPreset p = static_cast<DisplayPreset>(i);
+        const QString name = WorkspaceIo::displayPresetName(p);
+        const Workspace w = WorkspaceIo::displayPreset(p);
+        bool ok = !name.isEmpty() && !WorkspaceIo::displayPresetHint(p).isEmpty() && !w.traces.isEmpty();
+        QList<int> used;
+        for (const TraceConfig& pt : w.traces) {
+            ok = ok && pt.plot >= 0 && pt.plot < w.plotCount && pt.color.isValid() && pt.perDiv > 0;
+            if (!used.contains(pt.plot))
+                used.append(pt.plot);
+        }
+        b.check(QStringLiteral("display preset %1 fills every plot").arg(name), ok && used.size() == w.plotCount);
+        model.setWorkspace(w);
+        model.setLiveSweep(dutSweep(10e6, 6e9, 401));
+        bool valid = true;
+        for (int k = 0; k < model.traceCount(); ++k)
+            valid = valid && model.result(k).valid;
+        b.check(QStringLiteral("display preset %1 computes").arg(name), valid);
+        Workspace back;
+        QString err;
+        b.check(QStringLiteral("display preset %1 round-trips").arg(name),
+                WorkspaceIo::fromJson(WorkspaceIo::toJson(w), back, err) && back.traces.size() == w.traces.size()
+                    && back.plotCount == w.plotCount, err);
+    }
+    {
+        model.setWorkspace(WorkspaceIo::displayPreset(DisplayPreset::Cable));
+        model.setLiveSweep(dutSweep(10e6, 6e9, 401));
+        b.check("cable preset measures the cable", model.result(0).cable.valid, model.result(0).cable.error);
+        b.check("cable preset has a distance axis", model.result(1).xKind == XKind::Distance);
+        model.setWorkspace(WorkspaceIo::displayPreset(DisplayPreset::Filter));
+        model.setLiveSweep(dutSweep(2.0e9, 2.8e9, 801));
+        b.checkNear("filter preset finds the bandwidth", model.result(0).bw.bandwidth, 200e6, 2e6);
+        model.setWorkspace(WorkspaceIo::displayPreset(DisplayPreset::Antenna));
+        model.setLiveSweep(dutSweep(2.0e9, 2.8e9, 801));
+        b.checkNear("antenna preset's marker finds the best match",
+                    model.workspace().traces[0].markers[0].x, 2.4e9, 110e6);
+        b.check("general preset is the four-plot preset",
+                WorkspaceIo::toJson(WorkspaceIo::displayPreset(DisplayPreset::General))
+                    == WorkspaceIo::toJson(WorkspaceIo::fourPlotPreset()));
+    }
+
+    // A loaded file goes beside the live traces it can be compared with.
+    {
+        Workspace four = WorkspaceIo::fourPlotPreset();
+        four.traces[0].markers.append(Marker{1, 2.4e9, MarkerTrack::None, 0});
+        four.traces[3].perDiv = 0.25;
+        four.activeTrace = 3;
+        model.setWorkspace(four);
+        const int file = model.addFile(dutSweep(1e9, 3e9, 101));
+        b.checkEq("a 2-port file mirrors all five traces", model.addFileTraces(file), 5);
+        b.checkEq("ten traces", model.traceCount(), 10);
+        bool same = true;
+        for (int i = 0; i < 5 && model.traceCount() == 10; ++i) {
+            const TraceConfig& live = model.workspace().traces[i];
+            const TraceConfig& ft = model.workspace().traces[i + 5];
+            same = same && ft.fileIndex == file && ft.plot == live.plot && ft.param == live.param
+                && ft.format == live.format && ft.id != live.id && ft.color != live.color;
+        }
+        b.check("each in its live trace's plot, parameter and format", same);
+        b.check("the scale is copied, markers are not",
+                model.workspace().traces[8].perDiv == 0.25 && model.workspace().traces[5].markers.isEmpty());
+        b.checkEq("the active trace stays", model.activeIndex(), 3);
+        b.check("file traces have data", model.result(7).valid && model.result(7).y.size() == 101);
+
+        SweepData onePort = dutSweep(1e9, 3e9, 51);
+        onePort.mask = 0x01;
+        const int f1 = model.addFile(onePort);
+        b.checkEq("a 1-port file goes only where S11 is shown", model.addFileTraces(f1), 3);
+        bool s11Only = true;
+        for (int i = 10; i < model.traceCount(); ++i)
+            s11Only = s11Only && model.workspace().traces[i].param == SParam::S11
+                && model.workspace().traces[i].fileIndex == f1;
+        b.check("and not into the S21 or S22 plots", s11Only && model.workspace().traces[12].plot == 2);
+
+        // No live trace shows what the file has: it is still put on screen.
+        Workspace s21 = WorkspaceIo::defaultWorkspace();
+        s21.traces.removeFirst();
+        s21.activeTrace = 0;
+        model.setWorkspace(s21);
+        const int f2 = model.addFile(onePort);
+        b.checkEq("an unmatched file is shown anyway", model.addFileTraces(f2), 1);
+        b.check("as log magnitude in the active plot", model.workspace().traces[1].param == SParam::S11
+                    && model.workspace().traces[1].format == TraceFormat::LogMag
+                    && model.workspace().traces[1].plot == 0);
+    }
+
     model.setWorkspace(WorkspaceIo::defaultWorkspace());
     model.setLiveSweep(dutSweep(2.0e9, 2.8e9, 801));
 

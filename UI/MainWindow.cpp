@@ -35,6 +35,7 @@
 #include <QTabBar>
 #include <QTimer>
 #include <QToolBar>
+#include <QToolButton>
 
 namespace {
 const QString kWindowName = QStringLiteral("MainWindow");
@@ -136,8 +137,8 @@ void MainWindow::buildDocks()
         return dock;
     };
 
-    auto* stimulus = addDock(tr("Stimulus"), QStringLiteral("dockStimulus"),
-                             new StimulusPanel(&_device), Qt::RightDockWidgetArea);
+    _stimulus = new StimulusPanel(&_device);
+    auto* stimulus = addDock(tr("Stimulus"), QStringLiteral("dockStimulus"), _stimulus, Qt::RightDockWidgetArea);
     auto* tracePanel = new TracePanel(&_model);
     auto* traces = addDock(tr("Traces"), QStringLiteral("dockTraces"), tracePanel, Qt::RightDockWidgetArea);
     _markers = new MarkerPanel(&_model);
@@ -309,11 +310,21 @@ void MainWindow::buildMenus()
 
     // --- Display ---
     QMenu* display = menuBar()->addMenu(tr("&Display"));
-    QAction* actPreset = display->addAction(tr("Preset: four plots"), QKeySequence(Qt::CTRL | Qt::Key_P),
-                                            this, &MainWindow::applyFourPlotPreset);
-    actPreset->setIconText(tr("Preset"));
-    actPreset->setToolTip(tr("Reset the display to four plots: S11 and S21 log magnitude, "
-                             "S11 Smith, S11 SWR, S22 log magnitude"));
+    // Plots and traces for a kind of measurement. The first, General, is the
+    // one the toolbar button applies when clicked; its arrow opens this list.
+    QMenu* presets = display->addMenu(tr("Preset"));
+    presets->setToolTipsVisible(true);
+    QAction* actPreset = nullptr;
+    for (int i = 0; i < kDisplayPresetCount; ++i) {
+        const DisplayPreset p = static_cast<DisplayPreset>(i);
+        QAction* a = presets->addAction(WorkspaceIo::displayPresetName(p), this, [this, p] { applyDisplayPreset(p); });
+        a->setToolTip(WorkspaceIo::displayPresetHint(p));
+        a->setStatusTip(WorkspaceIo::displayPresetHint(p));
+        if (p == DisplayPreset::General) {
+            a->setShortcut(QKeySequence(Qt::CTRL | Qt::Key_P));
+            actPreset = a;
+        }
+    }
     display->addSeparator();
     QMenu* plots = display->addMenu(tr("Number of plots"));
     for (const int n : {1, 2, 3, 4, 6, 8, 9, 12})
@@ -363,7 +374,14 @@ void MainWindow::buildMenus()
     bar->addAction(_actHold);
     bar->addAction(actSingle);
     bar->addSeparator();
-    bar->addAction(actPreset);
+    auto* presetButton = new QToolButton;
+    presetButton->setText(tr("Preset"));
+    presetButton->setToolTip(tr("Set up the plots and traces for a kind of measurement. Click for the "
+                                "general four-plot layout, or pick one from the list."));
+    presetButton->setMenu(presets);
+    presetButton->setPopupMode(QToolButton::MenuButtonPopup);
+    connect(presetButton, &QToolButton::clicked, actPreset, &QAction::trigger);
+    bar->addWidget(presetButton);
     bar->addAction(actAutoAll);
     bar->addAction(actMarker);
     bar->addAction(actDelta);
@@ -434,7 +452,9 @@ void MainWindow::updateStatus()
     _actHold->setChecked(!continuous);
 
     if (!_device.isReady()) {
-        _statusSweep->setText(QString());
+        // Offline, a Touchstone file may be standing in for the sweep.
+        const QString file = _model.liveSweep().label;
+        _statusSweep->setText(disconnected && !file.isEmpty() ? tr("File  %1").arg(file) : QString());
         return;
     }
     QString sweep = tr("%1   sweep %2").arg(continuous ? tr("Continuous") : tr("Hold")).arg(_sweepCount);
@@ -511,10 +531,26 @@ void MainWindow::raiseDock(const QString& title)
     }
 }
 
+bool MainWindow::chooseStimulusPreset(const QString& name)
+{
+    if (_stimulus->choosePreset(name))
+        return true;
+    log(Theme::error(tr("No stimulus preset called \"%1\"").arg(name)));
+    return false;
+}
+
 void MainWindow::snapshotAndQuit(const QString& path, int sweeps)
 {
+    if (sweeps <= 0) {
+        // No instrument to wait for: once the window has settled.
+        QTimer::singleShot(800, this, [this, path] {
+            grab().save(path);
+            qApp->quit();
+        });
+        return;
+    }
     _snapshotPath = path;
-    _snapshotAfter = std::max(1, sweeps);
+    _snapshotAfter = sweeps;
 }
 
 // ---------------------------------------------------------------------------
@@ -523,9 +559,30 @@ void MainWindow::snapshotAndQuit(const QString& path, int sweeps)
 
 void MainWindow::applyFourPlotPreset()
 {
+    applyDisplayPreset(DisplayPreset::General);
+}
+
+void MainWindow::applyDisplayPreset(DisplayPreset preset)
+{
     // Keeps loaded files and fixture settings out of it: this is a reset.
-    _model.setWorkspace(WorkspaceIo::fourPlotPreset());
-    log(tr("Display preset: four plots"));
+    // The sweep itself - from the instrument, or a file opened offline - is
+    // not part of the workspace and stays on screen.
+    _model.setWorkspace(WorkspaceIo::displayPreset(preset));
+    log(tr("Display preset \"%1\": %2").arg(WorkspaceIo::displayPresetName(preset),
+                                           WorkspaceIo::displayPresetHint(preset)));
+}
+
+bool MainWindow::applyDisplayPreset(const QString& name)
+{
+    for (int i = 0; i < kDisplayPresetCount; ++i) {
+        const DisplayPreset p = static_cast<DisplayPreset>(i);
+        if (WorkspaceIo::displayPresetName(p).compare(name, Qt::CaseInsensitive) == 0) {
+            applyDisplayPreset(p);
+            return true;
+        }
+    }
+    log(Theme::error(tr("No display preset called \"%1\"").arg(name)));
+    return false;
 }
 
 void MainWindow::showPlotMenu(int plotIndex, const QPoint& globalPos, double x, bool xValid,
@@ -683,28 +740,34 @@ void MainWindow::openTouchstone()
                                                             tr("Touchstone (*.s1p *.s2p)"));
     for (const QString& path : paths) {
         AppSettings::setValue(QStringLiteral("Files/lastDir"), QFileInfo(path).absolutePath());
-        SweepData sweep;
-        double z0 = 50;
-        QString err;
-        if (!Touchstone::read(path, sweep, z0, err)) {
-            log(Theme::error(err));
-            continue;
-        }
-        const int file = _model.addFile(sweep);
-        const TraceConfig* a = _model.activeTrace();
-        const int plot = a ? a->plot : 0;
-        // Mirror the traces already on screen where the file has the data;
-        // a 1-port file only ever yields S11.
-        for (int k = 0; k < kSParamCount; ++k) {
-            const SParam p = static_cast<SParam>(k);
-            if (!sweep.has(p))
-                continue;
-            if (sweep.mask == 0x0F && !(_model.neededMask() & (1u << k)))
-                continue;
-            _model.addTrace(p, TraceFormat::LogMag, plot, file);
-        }
-        log(tr("Loaded %1 (%2 points)").arg(sweep.label).arg(sweep.points()));
+        loadTouchstoneFile(path);
     }
+}
+
+bool MainWindow::loadTouchstoneFile(const QString& path)
+{
+    SweepData sweep;
+    double z0 = 50;
+    QString err;
+    if (!Touchstone::read(path, sweep, z0, err)) {
+        log(Theme::error(err));
+        return false;
+    }
+
+    // With no instrument and nothing measured yet, the file stands in for
+    // the instrument: it becomes the sweep, so the traces already set up
+    // (Tr1 onwards) show it, and presets, markers and exports all work on it
+    // as they would on a single sweep. Otherwise it is something to compare
+    // the measurement with, and gets traces of its own.
+    if (_device.state() == VnaDevice::State::Disconnected && _model.liveSweep().isEmpty()) {
+        _model.setLiveSweep(sweep);
+        updateStatus();
+        log(tr("Loaded %1 (%2 points) as the sweep").arg(sweep.label).arg(sweep.points()));
+    } else {
+        const int added = _model.addFileTraces(_model.addFile(sweep));
+        log(tr("Loaded %1 (%2 points) as %3 new traces").arg(sweep.label).arg(sweep.points()).arg(added));
+    }
+    return true;
 }
 
 void MainWindow::exportS2p()

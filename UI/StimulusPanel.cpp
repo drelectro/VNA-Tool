@@ -14,6 +14,8 @@
 #include <QSpinBox>
 #include <QVBoxLayout>
 
+#include <algorithm>
+
 namespace {
 
 // One-click starting points, after VNStudio's Quick dialog. Power and IF
@@ -115,9 +117,10 @@ StimulusPanel::StimulusPanel(VnaDevice* device, QWidget* parent)
     _scenario->addItem(tr("Custom"));
     for (const Scenario& s : kScenarios)
         _scenario->addItem(QString::fromLatin1(s.name));
-    _scenario->setToolTip(tr("Sets power, IF bandwidth and points for a typical measurement. "
-                             "The frequency range is not changed."));
     _form->addRow(tr("Preset"), _scenario);
+    _scenarioNote = new QLabel(tr("Applied once, when the instrument next connects."));
+    _scenarioNote->setWordWrap(true);
+    _form->addRow(QString(), _scenarioNote);
 
     connect(_mode, &QComboBox::activated, this, [this](int i) {
         _device->setSweepMode(static_cast<SweepMode>(_mode->itemData(i).toInt()));
@@ -143,13 +146,36 @@ StimulusPanel::StimulusPanel(VnaDevice* device, QWidget* parent)
     connect(_dwell, &EngEdit::valueEdited, _device, &VnaDevice::setDwell);
     connect(_averaging, &QSpinBox::valueChanged, _device, &VnaDevice::setAveraging);
     connect(restart, &QPushButton::clicked, _device, &VnaDevice::restartAveraging);
-    connect(_scenario, &QComboBox::activated, this, &StimulusPanel::applyScenario);
+    connect(_scenario, &QComboBox::activated, this, &StimulusPanel::chooseScenario);
 
     connect(_device, &VnaDevice::stimulusChanged, this, &StimulusPanel::refresh);
     connect(_device, &VnaDevice::healthChanged, this, &StimulusPanel::refresh);
     connect(_device, &VnaDevice::infoChanged, this, &StimulusPanel::refresh);
     connect(_device, &VnaDevice::stateChanged, this, &StimulusPanel::refresh);
     refresh();
+}
+
+void StimulusPanel::chooseScenario(int index)
+{
+    if (_device->isReady()) {
+        applyScenario(index);
+        return;
+    }
+    // Not connected: hold it for the next connection.
+    _pendingScenario = std::clamp(index, 0, int(std::size(kScenarios)));
+    if (_pendingScenario > 0)
+        LogRouter::post(tr("Preset \"%1\" will be applied when the instrument connects")
+                            .arg(_scenario->itemText(_pendingScenario)));
+    refresh();
+}
+
+bool StimulusPanel::choosePreset(const QString& name)
+{
+    const int index = _scenario->findText(name, Qt::MatchFixedString);     // case-insensitive
+    if (index < 1)
+        return false;
+    chooseScenario(index);
+    return true;
 }
 
 void StimulusPanel::applyScenario(int index)
@@ -172,9 +198,30 @@ void StimulusPanel::applyScenario(int index)
 void StimulusPanel::refresh()
 {
     const bool ready = _device->isReady();
-    setEnabled(ready);
 
-    const Stimulus& st = _device->stimulus();
+    // A preset chosen while disconnected is sent now, once. Cleared first:
+    // applying it brings refresh() round again.
+    if (ready && _pendingScenario > 0) {
+        const int pending = _pendingScenario;
+        _pendingScenario = 0;
+        applyScenario(pending);
+    }
+
+    // Disconnected, only the preset can be chosen: every other control shows
+    // a value read from the instrument and there is none to read.
+    const QWidget* presetLabel = _form->labelForField(_scenario);
+    for (QWidget* w : findChildren<QWidget*>(Qt::FindDirectChildrenOnly))
+        w->setEnabled(ready || w == _scenario || w == presetLabel || w == _scenarioNote);
+
+    // Disconnected with a preset held, show what it will set rather than
+    // whatever was last read, so the choice is visibly in effect.
+    Stimulus st = _device->stimulus();
+    if (!ready && _pendingScenario > 0) {
+        const Scenario& s = kScenarios[_pendingScenario - 1];
+        st.power = s.power;
+        st.ifbw = s.ifbw;
+        st.points = s.points;
+    }
     const DeviceInfo& info = _device->info();
 
     // Populating controls must not send their values back to the instrument.
@@ -188,7 +235,16 @@ void StimulusPanel::refresh()
             break;
         }
     }
-    _scenario->setCurrentIndex(scenario);
+    // Connected, the first entry describes settings that match no preset;
+    // disconnected, it is the choice to leave the instrument as it is.
+    _scenario->setItemText(0, ready ? tr("Custom") : tr("Leave as set"));
+    _scenario->setCurrentIndex(ready ? scenario : _pendingScenario);
+    _scenario->setToolTip(ready
+        ? tr("Sets power, IF bandwidth and points for a typical measurement. "
+             "The frequency range is not changed.")
+        : tr("Choose a preset now to have its power, IF bandwidth and points sent as soon as the "
+             "instrument connects. Connecting changes nothing else."));
+    setRowVisible(_form, _scenarioNote, !ready && _pendingScenario > 0);
 
     _mode->setCurrentIndex(_mode->findData(int(st.mode)));
     _start->setValue(st.start);

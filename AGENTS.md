@@ -41,7 +41,9 @@ knowledge came from; keep that honest.
 - Connecting must not change anything on the instrument. `*RST`, state load and
   calibration load are sent only when the operator asks. The one standing
   exception is "Take over sweeping", which the operator switches on: it pauses
-  the tablet's sweep on connect and restarts it on disconnect.
+  the tablet's sweep on connect and restarts it on disconnect. A stimulus preset
+  chosen in the Stimulus panel while disconnected is likewise the operator
+  asking: it is sent once on the next connection and then forgotten.
 - With the tablet sweeping, a sweep group waits out the sweep in progress and
   records the next, so only every second sweep arrives. Take-over
   (`VNA:ACQ:STOP`) makes each group one on-demand sweep.

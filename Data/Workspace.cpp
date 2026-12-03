@@ -341,27 +341,116 @@ Workspace defaultWorkspace()
 
 Workspace fourPlotPreset()
 {
+    return displayPreset(DisplayPreset::General);
+}
+
+QString displayPresetName(DisplayPreset p)
+{
+    switch (p) {
+    case DisplayPreset::General:   return QStringLiteral("General");
+    case DisplayPreset::Filter:    return QStringLiteral("Filter");
+    case DisplayPreset::Cable:     return QStringLiteral("Cable / connector");
+    case DisplayPreset::Amplifier: return QStringLiteral("Amplifier");
+    case DisplayPreset::Antenna:   return QStringLiteral("Antenna");
+    }
+    return QString();
+}
+
+QString displayPresetHint(DisplayPreset p)
+{
+    switch (p) {
+    case DisplayPreset::General:
+        return QStringLiteral("S11 and S21 log magnitude, S11 Smith, S11 SWR, S22 log magnitude");
+    case DisplayPreset::Filter:
+        return QStringLiteral("S21 with a 3 dB bandwidth search and S11, S21 group delay, S11 Smith, S22");
+    case DisplayPreset::Cable:
+        return QStringLiteral("Return loss with cable length, distance to fault, insertion loss, SWR");
+    case DisplayPreset::Amplifier:
+        return QStringLiteral("Gain, input and output match, reverse isolation, group delay");
+    case DisplayPreset::Antenna:
+        return QStringLiteral("Return loss and SWR with a marker on the best match, and S11 Smith");
+    }
+    return QString();
+}
+
+Workspace displayPreset(DisplayPreset p)
+{
     Workspace ws;
     ws.plotCount = 4;
     ws.plotColumns = 2;
-    struct Entry { int plot; SParam param; TraceFormat format; };
-    const Entry entries[] = {
-        {0, SParam::S11, TraceFormat::LogMag},
-        {0, SParam::S21, TraceFormat::LogMag},
-        {1, SParam::S11, TraceFormat::Smith},
-        {2, SParam::S11, TraceFormat::Swr},
-        {3, SParam::S22, TraceFormat::LogMag},
-    };
-    int n = 0;
-    for (const Entry& e : entries) {
+    // Returns the trace so a scenario can adjust it. The reference is only
+    // good until the next add().
+    auto add = [&ws](int plot, SParam param, TraceFormat format) -> TraceConfig& {
         TraceConfig t;
         t.id = ws.nextTraceId++;
-        t.plot = e.plot;
-        t.param = e.param;
-        t.format = e.format;
-        t.color = TraceModel::defaultColor(n++);
+        t.plot = plot;
+        t.param = param;
+        t.format = format;
+        t.color = TraceModel::defaultColor(t.id - 1);
         Formats::defaultScale(t.format, t.perDiv, t.refValue, t.refPos);
         ws.traces.append(t);
+        return ws.traces.last();
+    };
+    // Loss of a few dB reads badly at 10 dB a division.
+    auto fineScale = [](TraceConfig& t, double perDiv) {
+        t.perDiv = perDiv;
+        t.refValue = 0;
+        t.refPos = 9;
+    };
+
+    switch (p) {
+    case DisplayPreset::General:
+        add(0, SParam::S11, TraceFormat::LogMag);
+        add(0, SParam::S21, TraceFormat::LogMag);
+        add(1, SParam::S11, TraceFormat::Smith);
+        add(2, SParam::S11, TraceFormat::Swr);
+        add(3, SParam::S22, TraceFormat::LogMag);
+        break;
+
+    case DisplayPreset::Filter:
+        add(0, SParam::S21, TraceFormat::LogMag).bw.enabled = true;
+        add(0, SParam::S11, TraceFormat::LogMag);
+        add(1, SParam::S21, TraceFormat::GroupDelay);
+        add(2, SParam::S11, TraceFormat::Smith);
+        add(3, SParam::S22, TraceFormat::LogMag);
+        break;
+
+    case DisplayPreset::Cable: {
+        add(0, SParam::S11, TraceFormat::LogMag).cable.enabled = true;
+        // Distance to fault. 50 ns of round trip is about 5 m of 0.7 cable.
+        TraceConfig& fault = add(1, SParam::S11, TraceFormat::LinMag);
+        fault.td.enabled = true;
+        fault.td.mode = TdMode::BandPass;
+        fault.td.start = 0;
+        fault.td.stop = 50e-9;
+        fault.td.distanceAxis = true;
+        fineScale(add(2, SParam::S21, TraceFormat::LogMag), 1);
+        add(3, SParam::S11, TraceFormat::Swr);
+        break;
+    }
+
+    case DisplayPreset::Amplifier: {
+        // Gain goes above 0 dB, so the reference sits mid-screen.
+        TraceConfig& gain = add(0, SParam::S21, TraceFormat::LogMag);
+        gain.refPos = 5;
+        add(1, SParam::S11, TraceFormat::LogMag);
+        add(1, SParam::S22, TraceFormat::LogMag);
+        add(2, SParam::S12, TraceFormat::LogMag);
+        add(3, SParam::S21, TraceFormat::GroupDelay);
+        break;
+    }
+
+    case DisplayPreset::Antenna: {
+        // One port, and the question is where the match is best: a marker
+        // follows the minimum on both.
+        ws.plotCount = 3;
+        TraceConfig& loss = add(0, SParam::S11, TraceFormat::LogMag);
+        fineScale(loss, 5);
+        loss.markers.append(Marker{1, 0, MarkerTrack::Min, 0});
+        add(1, SParam::S11, TraceFormat::Swr).markers.append(Marker{1, 0, MarkerTrack::Min, 0});
+        add(2, SParam::S11, TraceFormat::Smith);
+        break;
+    }
     }
     return ws;
 }

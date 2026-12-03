@@ -213,6 +213,75 @@ int TraceModel::addFile(const SweepData& sweep)
     return int(_ws.files.size()) - 1;
 }
 
+int TraceModel::addFileTraces(int fileIndex)
+{
+    if (fileIndex < 0 || fileIndex >= _ws.files.size())
+        return 0;
+    const SweepData& file = _ws.files[fileIndex];
+    const int before = traceCount();
+    const int wasActive = _ws.activeTrace;
+
+    // One file trace beside each live trace it can be compared with.
+    for (int i = 0; i < before; ++i) {
+        const TraceConfig& live = _ws.traces[i];
+        if (live.fileIndex >= 0 || !file.has(live.param))
+            continue;
+        // Two live traces showing the same thing in one plot need one companion.
+        bool have = false;
+        for (int k = before; k < traceCount() && !have; ++k) {
+            const TraceConfig& a = _ws.traces[k];
+            have = a.plot == live.plot && a.param == live.param && a.format == live.format
+                && a.td.enabled == live.td.enabled;
+        }
+        if (have)
+            continue;
+
+        // Shown the same way - format, scale, smoothing, time domain, gating -
+        // but without what belongs to the live trace alone.
+        TraceConfig t = live;
+        t.id = _ws.nextTraceId++;
+        t.fileIndex = fileIndex;
+        t.color = defaultColor(t.id - 1);
+        t.visible = true;
+        t.math = MathOp::Off;
+        t.show = ShowWhat::Data;
+        t.memoryX.clear();
+        t.memory.clear();
+        t.markers.clear();
+        t.deltaRef = 0;
+        t.bw.enabled = false;
+        t.cable.enabled = false;
+        t.limitTest = false;
+        t.limits.clear();
+        _ws.traces.append(t);
+    }
+
+    // Nothing on screen measures what the file holds: show it all anyway, in
+    // the plot being worked in.
+    if (traceCount() == before) {
+        const int plot = wasActive < before ? _ws.traces[wasActive].plot : 0;
+        for (int k = 0; k < kSParamCount; ++k) {
+            const SParam p = static_cast<SParam>(k);
+            if (!file.has(p))
+                continue;
+            TraceConfig t;
+            t.id = _ws.nextTraceId++;
+            t.param = p;
+            t.plot = std::clamp(plot, 0, _ws.plotCount - 1);
+            t.fileIndex = fileIndex;
+            t.color = defaultColor(t.id - 1);
+            Formats::defaultScale(t.format, t.perDiv, t.refValue, t.refPos);
+            _ws.traces.append(t);
+        }
+    }
+
+    // The live trace being worked on stays the active one.
+    if (before == 0)
+        _ws.activeTrace = 0;
+    notifyStructureChanged();
+    return traceCount() - before;
+}
+
 bool TraceModel::applyCableToPortExtension(int traceIndex, bool withLoss)
 {
     if (traceIndex < 0 || traceIndex >= traceCount())

@@ -6,6 +6,8 @@
 #include <QIcon>
 #include <QTimer>
 
+#include <algorithm>
+
 // VNA Tool - remote front panel for the Harogic PNB-60.
 //
 //   VNA_Tool                              start disconnected
@@ -13,6 +15,8 @@
 //   VNA_Tool --connect 192.168.0.155:5973 connect at startup
 //   VNA_Tool --workspace file.vnaws       load a saved layout
 //   VNA_Tool --preset                     start with the four-plot preset
+//   VNA_Tool --touchstone file.s2p        open a Touchstone file (offline, it
+//                                         becomes the sweep the traces show)
 //   VNA_Tool --sim --snapshot out.png     save a window image after a few
 //                                         sweeps and exit (for scripted checks)
 
@@ -42,7 +46,18 @@ int main(int argc, char** argv)
         QStringLiteral("title"));
     const QCommandLineOption presetOpt(QStringLiteral("preset"),
         QStringLiteral("Start with the four-plot display preset."));
-    parser.addOptions({simOpt, connectOpt, workspaceOpt, snapshotOpt, snapshotSweepsOpt, dockOpt, presetOpt});
+    const QCommandLineOption touchstoneOpt(QStringLiteral("touchstone"),
+        QStringLiteral("Open a Touchstone file. May be given more than once."), QStringLiteral("file"));
+    const QCommandLineOption presetAfterOpt(QStringLiteral("preset-after"),
+        QStringLiteral("Apply the four-plot preset after the files are open instead of before."));
+    const QCommandLineOption stimulusPresetOpt(QStringLiteral("stimulus-preset"),
+        QStringLiteral("Choose a Stimulus panel preset by name before connecting (e.g. \"Antenna\")."),
+        QStringLiteral("name"));
+    const QCommandLineOption displayPresetOpt(QStringLiteral("display-preset"),
+        QStringLiteral("Start with a display preset by name (General, Filter, \"Cable / connector\", "
+                       "Amplifier, Antenna)."), QStringLiteral("name"));
+    parser.addOptions({simOpt, connectOpt, workspaceOpt, snapshotOpt, snapshotSweepsOpt, dockOpt, presetOpt,
+                       touchstoneOpt, presetAfterOpt, stimulusPresetOpt, displayPresetOpt});
     parser.process(app);
 
     Theme::apply(app);
@@ -53,12 +68,23 @@ int main(int argc, char** argv)
         window.loadWorkspaceFile(parser.value(workspaceOpt));
     if (parser.isSet(presetOpt))
         window.applyFourPlotPreset();
+    if (parser.isSet(displayPresetOpt))
+        window.applyDisplayPreset(parser.value(displayPresetOpt));
+    for (const QString& file : parser.values(touchstoneOpt))
+        window.loadTouchstoneFile(file);
+    if (parser.isSet(presetAfterOpt))
+        window.applyFourPlotPreset();
+    if (parser.isSet(stimulusPresetOpt))
+        window.chooseStimulusPreset(parser.value(stimulusPresetOpt));
     window.show();
     for (const QString& title : parser.values(dockOpt))
         QTimer::singleShot(0, &window, [&window, title] { window.raiseDock(title); });
 
-    if (parser.isSet(snapshotOpt))
-        window.snapshotAndQuit(parser.value(snapshotOpt), parser.value(snapshotSweepsOpt).toInt());
+    if (parser.isSet(snapshotOpt)) {
+        const bool instrument = parser.isSet(simOpt) || parser.isSet(connectOpt);
+        window.snapshotAndQuit(parser.value(snapshotOpt),
+                               instrument ? std::max(1, parser.value(snapshotSweepsOpt).toInt()) : 0);
+    }
 
     if (parser.isSet(simOpt)) {
         ScpiEndpoint ep;

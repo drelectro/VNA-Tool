@@ -206,9 +206,13 @@ void PlotWidget::paintLegend(QPainter& p, const QList<int>& traces, bool chart)
         QString text = QStringLiteral("%1%2  %3  %4  %5")
             .arg(i == _model->activeIndex() ? QStringLiteral("▸") : QStringLiteral("  "),
                  t.name(),
+                 // A file's name, whether it is a comparison trace or is
+                 // standing in for the sweep.
                  t.fileIndex >= 0 && t.fileIndex < ws.files.size()
                      ? QStringLiteral("%1 (%2)").arg(sParamName(t.param), ws.files[t.fileIndex].label)
-                     : sParamName(t.param),
+                     : t.fileIndex < 0 && !_model->liveSweep().label.isEmpty()
+                         ? QStringLiteral("%1 (%2)").arg(sParamName(t.param), _model->liveSweep().label)
+                         : sParamName(t.param),
                  Formats::name(t.format),
                  scaleText(t));
 
