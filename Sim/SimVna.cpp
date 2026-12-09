@@ -51,6 +51,19 @@ bool numericArg(const QByteArray& arg, double& out)
     return !arg.isEmpty() && ScpiParse::toDouble(arg, out);
 }
 
+// Digits only, with an optional sign. The instrument takes frequencies and the
+// IF bandwidth only in this form: a number with a decimal point or an exponent
+// ("3e9", "1000.0") is accepted without an error and then not applied. POINTS
+// rejects such a number outright. See docs/DEVICE_NOTES.md, "Transport".
+bool plainInteger(const QByteArray& arg)
+{
+    int i = (arg.startsWith('+') || arg.startsWith('-')) ? 1 : 0;
+    if (i >= arg.size()) return false;
+    for (; i < arg.size(); ++i)
+        if (arg[i] < '0' || arg[i] > '9') return false;
+    return true;
+}
+
 } // namespace
 
 SimVna::SimVna() = default;
@@ -294,12 +307,16 @@ QByteArray SimVna::handleCommand(const QByteArray& h, const QByteArray& arg)
         return QByteArray();
     }
     if (headerMatches("VNA:FREQuency:START", h)) {
-        if (!numericArg(arg, v) || v < kMinFreq || v >= _st.stop) return kInvalid;
+        if (!numericArg(arg, v)) return kInvalid;
+        if (!plainInteger(arg)) return QByteArray();   // accepted, silently not applied
+        if (v < kMinFreq || v >= _st.stop) return kInvalid;
         _st.start = v;
         return QByteArray();
     }
     if (headerMatches("VNA:FREQuency:STOP", h)) {
-        if (!numericArg(arg, v) || v > kMaxFreq || v <= _st.start) return kInvalid;
+        if (!numericArg(arg, v)) return kInvalid;
+        if (!plainInteger(arg)) return QByteArray();   // accepted, silently not applied
+        if (v > kMaxFreq || v <= _st.start) return kInvalid;
         _st.stop = v;
         return QByteArray();
     }
@@ -324,7 +341,9 @@ QByteArray SimVna::handleCommand(const QByteArray& h, const QByteArray& arg)
         return QByteArray();
     }
     if (headerMatches("VNA:ACQuisition:IFBW", h)) {
-        if (!numericArg(arg, v) || v < kMinIfbw || v > kMaxIfbw) return kInvalid;
+        if (!numericArg(arg, v)) return kInvalid;
+        if (!plainInteger(arg)) return QByteArray();   // accepted, silently not applied
+        if (v < kMinIfbw || v > kMaxIfbw) return kInvalid;
         _st.ifbw = v;
         return QByteArray();
     }
@@ -334,7 +353,7 @@ QByteArray SimVna::handleCommand(const QByteArray& h, const QByteArray& arg)
         return QByteArray();
     }
     if (headerMatches("VNA:ACQuisition:POINTS", h)) {
-        if (!numericArg(arg, v) || v < 2 || v > kAcceptedPoints) return kInvalid;
+        if (!numericArg(arg, v) || !plainInteger(arg) || v < 2 || v > kAcceptedPoints) return kInvalid;
         _st.points = int(v);
         return QByteArray();
     }

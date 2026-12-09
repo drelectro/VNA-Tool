@@ -13,7 +13,18 @@ file is what the code follows.
 - Several commands may be sent in one TCP write, one per line. `;` chaining is
   not supported (`GATEWAY_UNSUPPORTED_COMMAND`).
 - A round trip takes 30–90 ms regardless of the command.
-- Unit suffixes are rejected (`1GHz` → `GATEWAY_INVALID_PARAMETER`); `1e7` is accepted.
+- Unit suffixes are rejected (`1GHz` → `GATEWAY_INVALID_PARAMETER`).
+- **Frequencies and IF bandwidth must be plain integers.** A value with an
+  exponent or a decimal point draws no error and is not applied: `VNA:FREQ:STOP
+  3e9`, `VNA:FREQ:START 20000000.5`, `VNA:ACQ:IFBW 1e3` and `VNA:ACQ:IFBW 1000.0`
+  all left the setting unchanged, while `VNA:FREQ:STOP 3000000000` set it
+  (2026-12-09). An earlier note here said `1e7` was accepted; it was, but the
+  start was already 10 MHz, so the test could not show it being ignored.
+  `VNA:ACQ:POINTS` is stricter and rejects `2e2` and `201.0` with
+  `GATEWAY_INVALID_PARAMETER`. Not tried: power, dwell time, averaging.
+- A set command does not return its `*OPC?` until the sweep in progress has
+  finished: 0.1 s at 401 points / 10 kHz, 2.9 s with a 2.4 s sweep, 24 s at
+  801 points / 100 Hz (23 s sweep). Queries are still answered in about 20 ms.
 
 ## Replies and errors
 

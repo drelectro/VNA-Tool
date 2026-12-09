@@ -171,7 +171,16 @@ void benchSim(Bench& b)
     b.checkEq("out of range rejected", sim.execute("VNA:ACQ:POINTS 99999"), QByteArray("GATEWAY_INVALID_PARAMETER\n"));
     b.checkEq("rejected value not applied", sim.execute("VNA:ACQ:POINTS?"), QByteArray("201\n"));
     b.checkEq("unit suffix rejected", sim.execute("VNA:FREQ:START 1GHz"), QByteArray("GATEWAY_INVALID_PARAMETER\n"));
-    b.checkEq("exponent accepted", sim.execute("VNA:FREQ:START 1e7"), QByteArray());
+    // Frequencies and IF bandwidth: a decimal point or exponent draws no error and is not applied.
+    b.checkEq("plain integer frequency applied", sim.execute("VNA:FREQ:START 20000000"), QByteArray());
+    b.checkEq("exponent draws no error", sim.execute("VNA:FREQ:START 3e7"), QByteArray());
+    b.checkEq("exponent not applied", sim.execute("VNA:FREQ:START?"), QByteArray("20000000\n"));
+    b.checkEq("decimal point draws no error", sim.execute("VNA:FREQ:STOP 3000000000.0"), QByteArray());
+    b.checkEq("decimal point not applied", sim.execute("VNA:FREQ:STOP?"), QByteArray("6000000000\n"));
+    b.checkEq("IFBW exponent draws no error", sim.execute("VNA:ACQ:IFBW 1e3"), QByteArray());
+    b.checkEq("IFBW exponent not applied", sim.execute("VNA:ACQ:IFBW?"), QByteArray("10000\n"));
+    b.checkEq("non-integer points rejected", sim.execute("VNA:ACQ:POINTS 2e2"), QByteArray("GATEWAY_INVALID_PARAMETER\n"));
+    sim.execute("VNA:FREQ:START 10000000");
     b.checkEq("unknown command", sim.execute("FOO:BAR?"), QByteArray("GATEWAY_UNSUPPORTED_COMMAND\n"));
     b.checkEq("semicolon chaining unsupported", sim.execute("VNA:ACQ:IFBW?;VNA:ACQ:AVG?"),
               QByteArray("GATEWAY_UNSUPPORTED_COMMAND\n"));
